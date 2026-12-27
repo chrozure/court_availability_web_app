@@ -62,6 +62,8 @@ export async function fetchVenueAvailability(
   );
 
   // Build opening hours lookup: BookableID -> { open, close }
+  // Courts that are closed (or have no published hours) are left out, and
+  // generateTimeSlots marks every slot as closed for them.
   const hoursMap: Record<string, Hours> = {};
   for (const entry of openingHours) {
     if (entry.Value && entry.Value.length > 0) {
@@ -127,7 +129,8 @@ function generateTimeSlots(
   const displayEndMinutes = 22 * 60;
 
   // Determine this court's open window
-  let openStartMinutes = displayStartMinutes;
+  // No hours means closed: never advertise a court we can't confirm is open
+  let openStartMinutes = displayEndMinutes;
   let openEndMinutes = displayEndMinutes;
 
   if (hours) {

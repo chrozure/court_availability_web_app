@@ -1,4 +1,4 @@
-import fetch from "node-fetch";
+import fetch, { Response } from "node-fetch";
 import { Court, TimeSlot } from "./types";
 
 const YEPBOOKING_BASE = "https://nbc.yepbooking.com.au";
@@ -16,6 +16,16 @@ function parseAmPmTo24h(raw: string): string {
   if (period === "pm" && h !== 12) h += 12;
   if (period === "am" && h === 12) h = 0;
   return `${String(h).padStart(2, "0")}:${min}`;
+}
+
+function assertOk(res: Response): void {
+  if (res.ok) return;
+  if (res.headers.get("cf-mitigated") === "challenge") {
+    throw new Error(
+      `NBC booking site is blocking automated requests (${res.status})`
+    );
+  }
+  throw new Error(`NBC booking site error ${res.status}`);
 }
 
 /**
@@ -37,6 +47,7 @@ export async function fetchBadmintonAvailability(
 
   // First hit the main page to obtain a session cookie
   const mainRes = await fetch(YEPBOOKING_BASE);
+  assertOk(mainRes);
   const setCookieHeader = mainRes.headers.get("set-cookie");
   const sessionCookie = setCookieHeader?.match(/PHPSESSID=[^;]+/)?.[0] ?? "";
 
@@ -61,6 +72,7 @@ export async function fetchBadmintonAvailability(
     },
     body: body.toString(),
   });
+  assertOk(res);
   const html = await res.text();
 
   // --- Extract time headers ---
@@ -68,7 +80,9 @@ export async function fetchBadmintonAvailability(
   const timesMatch = html.match(
     /<tr class="times">([\s\S]*?)(?:<\/tr>|<tr[\s>])/
   );
-  if (!timesMatch) return [];
+  if (!timesMatch) {
+    throw new Error("Unexpected NBC response: no timetable found");
+  }
 
   const timeHeaders: string[] = [];
   const thRegex = /<td[^>]*>(\d{1,2}:\d{2}(?:am|pm))<\/td>/gi;
@@ -76,7 +90,9 @@ export async function fetchBadmintonAvailability(
   while ((thMatch = thRegex.exec(timesMatch[1])) !== null) {
     timeHeaders.push(parseAmPmTo24h(thMatch[1]));
   }
-  if (timeHeaders.length === 0) return [];
+  if (timeHeaders.length === 0) {
+    throw new Error("Unexpected NBC response: no time headers found");
+  }
 
   // --- Parse each court row ---
   // Each row is: <tr class="trSchemaLane_XX"><th ...><span>CourtName</span></th><td>...</td>...
@@ -154,6 +170,10 @@ export async function fetchBadmintonAvailability(
       hasLighting: false,
       slots,
     });
+  }
+
+  if (courts.length === 0) {
+    throw new Error("Unexpected NBC response: no courts found");
   }
 
   courts.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
