@@ -1,5 +1,6 @@
 {
   "framework": null,
+  "regions": ["syd1"],
   "buildCommand": "cd client && npm install && npx vite build",
   "outputDirectory": "server/public",
   "installCommand": "npm install",
